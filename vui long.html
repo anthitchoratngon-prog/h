@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thần Long - Khung Xương & Vảy Rõ Nét</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      overflow: hidden;
+      background: radial-gradient(circle at 75% 22%, #18233f 0%, #0b1020 50%, #04060c 100%);
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #f3e9d2;
+      height: 100vh;
+      width: 100vw;
+    }
+    canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+    .panel {
+      position: fixed; top: 14px; right: 14px; width: 246px;
+      background: rgba(8, 12, 24, 0.82); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 215, 130, 0.28); border-radius: 10px;
+      overflow: hidden; z-index: 10; font-size: 12px;
+    }
+    .panel-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 9px 12px; cursor: pointer;
+      background: rgba(255, 215, 130, 0.08);
+      border-bottom: 1px solid rgba(255, 215, 130, 0.14);
+      font-weight: 600; color: #ffd97d;
+    }
+    .panel.collapsed .panel-body { display: none; }
+    .panel.collapsed .panel-header { border-bottom: none; }
+    .panel-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+    .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .btn {
+      padding: 5px 2px; font-size: 11px; border-radius: 6px; cursor: pointer;
+      border: 1px solid rgba(255, 215, 130, 0.25); background: rgba(255, 255, 255, 0.05);
+      color: #e6dcc6; text-align: center;
+    }
+    .btn.active { background: rgba(255, 200, 90, 0.28); border-color: #ffd97d; color: #fff; font-weight: 600; }
+    .swatch { height: 22px; border-radius: 5px; border: 2px solid transparent; cursor: pointer; }
+    .swatch.active { border-color: #fff; box-shadow: 0 0 8px rgba(255,255,255,0.65); }
+    .label { display: flex; justify-content: space-between; margin-bottom: 3px; }
+    input[type="range"] { width: 100%; accent-color: #ffd97d; }
+    .switch { display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
+    .hint {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+      font-size: 12px; color: rgba(243, 233, 210, 0.6); pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div class="panel" id="panel">
+    <div class="panel-header" id="panelHeader">
+      <span>Điều Khiển Rồng</span><span id="toggleBtn">−</span>
+    </div>
+    <div class="panel-body">
+      <div class="row">
+        <button class="btn active" data-mode="hybrid">Rồng & Xương</button>
+        <button class="btn" data-mode="skeleton">Khung Xương</button>
+        <button class="btn" data-mode="dragon">Thần Long</button>
+      </div>
+      <div class="colors">
+        <div class="swatch active" data-theme="gold" style="background:linear-gradient(135deg,#ffe27a,#b86e0c);"></div>
+        <div class="swatch" data-theme="crimson" style="background:linear-gradient(135deg,#ff7659,#94111b);"></div>
+        <div class="swatch" data-theme="jade" style="background:linear-gradient(135deg,#6ef2d6,#0d6b64);"></div>
+        <div class="swatch" data-theme="violet" style="background:linear-gradient(135deg,#d19eff,#4f1d8a);"></div>
+      </div>
+      <div>
+        <div class="label"><span>Độ mượt</span><span id="smoothVal">75%</span></div>
+        <input type="range" id="smoothRange" min="20" max="98" value="75" />
+      </div>
+      <div>
+        <div class="label"><span>Số đốt</span><span id="lenVal">42</span></div>
+        <input type="range" id="lenRange" min="24" max="68" value="42" />
+      </div>
+      <label class="switch"><span>Hiệu ứng hạt lửa</span><input type="checkbox" id="fireToggle" checked /></label>
+    </div>
+  </div>
+  <div class="hint">Di chuột / chạm để dẫn đường • Nghỉ 2,5s tự bơi hình số 8</div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    let W = (canvas.width = innerWidth), H = (canvas.height = innerHeight);
+    let stars = [];
+    const initStars = () => {
+      stars = Array.from({ length: 85 }, () => ({
+        x: Math.random() * W, y: Math.random() * H,
+        r: Math.random() * 1.4 + 0.4, p: Math.random() * Math.PI * 2
+      }));
+    };
+    initStars();
+    addEventListener('resize', () => { W = canvas.width = innerWidth; H = canvas.height = innerHeight; initStars(); });
+
+    const THEMES = {
+      gold:    { top: '#ffe074', mid: '#c97b10', dark: '#542a02', rim: '#fff4c2', fin: '#ff9d2e', bone: '#fff9e6', joint: '#ffd45c', glow: 'rgba(255,205,90,0.65)', spark: ['#fff7c9','#ffbc42','#ff6a1a'] },
+      crimson: { top: '#ff7b61', mid: '#ab1625', dark: '#42050d', rim: '#ffd9cc', fin: '#ffaa44', bone: '#fff2ee', joint: '#ff9982', glow: 'rgba(255,100,80,0.65)', spark: ['#fff0cc','#ff7540','#d91e2b'] },
+      jade:    { top: '#69f7dc', mid: '#0f7e75', dark: '#03302f', rim: '#d9fff8', fin: '#72f7b8', bone: '#ebfffc', joint: '#6efcff', glow: 'rgba(70,245,220,0.6)',  spark: ['#e6fffa','#4ef2d0','#129cb0'] },
+      violet:  { top: '#d299ff', mid: '#6320a3', dark: '#21063d', rim: '#f4e3ff', fin: '#ff7ee0', bone: '#f9f0ff', joint: '#dc9cff', glow: 'rgba(200,120,255,0.65)',spark: ['#fdeaff','#d07aff','#ff5cc8'] }
+    };
+
+    const state = { mode: 'hybrid', theme: 'gold', smooth: 0.75, count: 42, gap: 14, fire: true };
+
+    // UI
+    const panel = document.getElementById('panel');
+    panelHeader.onclick = () => {
+      panel.classList.toggle('collapsed');
+      toggleBtn.textContent = panel.classList.contains('collapsed') ? '+' : '−';
+    };
+    document.querySelectorAll('.btn').forEach(b => b.onclick = () => {
+      document.querySelectorAll('.btn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); state.mode = b.dataset.mode;
+    });
+    document.querySelectorAll('.swatch').forEach(s => s.onclick = () => {
+      document.querySelectorAll('.swatch').forEach(x => x.classList.remove('active'));
+      s.classList.add('active'); state.theme = s.dataset.theme;
+    });
+    smoothRange.oninput = e => { state.smooth = e.target.value / 100; smoothVal.textContent = e.target.value + '%'; };
+    lenRange.oninput = e => { state.count = +e.target.value; lenVal.textContent = state.count; resizeSpine(); };
+    fireToggle.onchange = e => { state.fire = e.target.checked; };
+
+    // Pointer
+    const ptr = { x: W * 0.55, y: H * 0.5, active: false, t: performance.now() };
+    const setPtr = (x, y) => { ptr.x = x; ptr.y = y; ptr.active = true; ptr.t = performance.now(); };
+    addEventListener('mousemove', e => setPtr(e.clientX, e.clientY));
+    addEventListener('touchmove', e => e.touches[0] && setPtr(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+    addEventListener('touchstart', e => e.touches[0] && setPtr(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+
+    // Math
+    const norm = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+    const lerpA = (a, b, t) => a + norm(b - a) * t;
+    const damp = (a, b, l, dt) => a + (b - a) * (1 - Math.exp(-l * dt));
+
+    // Spine & Whiskers
+    const head = { x: W * 0.5, y: H * 0.5, a: 0, v: 200 };
+    let spine = [];
+    function resizeSpine() {
+      if (!spine.length) {
+        spine = Array.from({ length: state.count }, (_, i) => ({ x: head.x - i * state.gap, y: head.y, a: 0, r: 10 }));
+      } else {
+        while (spine.length < state.count) {
+          const l = spine[spine.length - 1];
+          spine.push({ x: l.x - Math.cos(l.a) * state.gap, y: l.y - Math.sin(l.a) * state.gap, a: l.a, r: 4 });
+        }
+        spine.length = state.count;
+      }
+      spine.forEach((s, i) => {
+        const t = i / (spine.length - 1);
+        s.r = t < 0.12 ? 12 + Math.sin((t / 0.12) * Math.PI * 0.5) * 7.5 : 19.5 * Math.pow(1 - (t - 0.12) / 0.88, 0.7) + 2.5;
+      });
+    }
+    resizeSpine();
+
+    const mkWhisker = () => Array.from({ length: 9 }, () => ({ x: head.x, y: head.y, ox: head.x, oy: head.y }));
+    const wL = mkWhisker(), wR = mkWhisker();
+    function stepWhisker(w, ax, ay, side, time, dt) {
+      const drag = Math.pow(0.86, dt * 60), seg = 9;
+      w[0].x = ax; w[0].y = ay;
+      for (let i = 1; i < w.length; i++) {
+        const p = w[i], vx = (p.x - p.ox) * drag, vy = (p.y - p.oy) * drag;
+        p.ox = p.x; p.oy = p.y;
+        p.x += vx + Math.cos(head.a + Math.PI + side * 0.5) * 0.45;
+        p.y += vy + Math.sin(head.a + Math.PI + side * 0.5) * 0.45 + Math.sin(time * 5 - i * 0.7 + side) * 0.3;
+      }
+      for (let k = 0; k < 4; k++) {
+        w[0].x = ax; w[0].y = ay;
+        for (let i = 1; i < w.length; i++) {
+          const a = w[i - 1], b = w[i], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+          const f = (d - seg) / d; b.x -= dx * f; b.y -= dy * f;
+        }
+      }
+    }
+
+    // Particles
+    const sparks = [];
+    const emit = (x, y, a, n, spd = 1) => {
+      const pal = THEMES[state.theme].spark;
+      for (let i = 0; i < n; i++) {
+        const ang = a + Math.PI + (Math.random() - 0.5) * 0.9, v = (35 + Math.random() * 70) * spd;
+        sparks.push({ x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - 10, life: 1, dec: 1.4 + Math.random() * 1.2, r: 1.8 + Math.random() * 3, c: pal[Math.random() * pal.length | 0] });
+      }
+    };
+
+    const traceCurve = pts => {
+      ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length - 1; i++) {
+        ctx.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) * 0.5, (pts[i].y + pts[i + 1].y) * 0.5);
+      }
+      ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+    };
+
+    // Loop
+    let time = 0, gait = 0, last = performance.now();
+    function update(dt) {
+      time += dt;
+      const auto = !ptr.active || (performance.now() - ptr.t) > 2500;
+      const tx = auto ? W * 0.5 + Math.sin(time * 0.85) * Math.min(W * 0.34, 400) : ptr.x;
+      const ty = auto ? H * 0.5 + Math.sin(time * 1.7) * Math.min(H * 0.25, 190) : ptr.y;
+
+      const dx = tx - head.x, dy = ty - head.y, dist = Math.hypot(dx, dy);
+      head.a = lerpA(head.a, Math.atan2(dy, dx), 1 - Math.exp(-(11 - state.smooth * 7) * dt));
+      head.v = damp(head.v, auto ? 215 : Math.min(460, Math.max(45, dist * 2.2)), 8 - state.smooth * 4.5, dt);
+
+      const moveA = head.a + Math.sin(time * 4.6) * 0.08 * Math.min(1, head.v / 150);
+      head.x += Math.cos(moveA) * head.v * dt;
+      head.y += Math.sin(moveA) * head.v * dt;
+      spine[0].x = head.x; spine[0].y = head.y; spine[0].a = moveA;
+
+      const maxBend = 0.42, amp = (1 - state.smooth * 0.4) * 1.5;
+      for (let i = 1; i < spine.length; i++) {
+        const p = spine[i - 1], c = spine[i];
+        const back = p.a + Math.PI;
+        let diff = norm(Math.atan2(c.y - p.y, c.x - p.x) - back);
+        diff = Math.max(-maxBend, Math.min(maxBend, diff));
+        const a = back + diff + Math.sin(time * 5.2 - i * 0.38) * 0.03 * amp * (i / spine.length);
+        c.x = p.x + Math.cos(a) * state.gap;
+        c.y = p.y + Math.sin(a) * state.gap;
+        c.a = norm(a + Math.PI);
+      }
+
+      gait += dt * (2 + head.v * 0.015);
+      const h = spine[0], cs = Math.cos(h.a), sn = Math.sin(h.a);
+      stepWhisker(wL, h.x + cs * 16 - sn * 8, h.y + sn * 16 + cs * 8, -1, time, dt);
+      stepWhisker(wR, h.x + cs * 16 + sn * 8, h.y + sn * 16 - cs * 8, 1, time, dt);
+
+      if (state.fire && Math.random() < 0.7) {
+        emit(h.x + cs * 15, h.y + sn * 15, h.a, 1, head.v / 220);
+        if (Math.random() < 0.4) emit(spine[spine.length - 1].x, spine[spine.length - 1].y, spine[spine.length - 1].a, 1, 0.55);
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const p = sparks[i];
+        p.x += p.vx * dt; p.y += p.vy * dt; p.life -= p.dec * dt;
+        if (p.life <= 0) sparks.splice(i, 1);
+      }
+    }
+
+    function drawLeg(idx, side, front, th, skin, bone) {
+      if (idx >= spine.length) return;
+      const s = spine[idx], nx = -Math.sin(s.a) * side, ny = Math.cos(s.a) * side;
+      const hx = s.x + nx * s.r * 0.7, hy = s.y + ny * s.r * 0.7;
+      const stride = Math.sin(gait + (front ? 0 : 2.6) + (side > 0 ? 0 : Math.PI));
+      const lift = Math.cos(gait + (front ? 0 : 2.6) + (side > 0 ? 0 : Math.PI));
+
+      const ua = s.a + side * (1.25 - stride * 0.36);
+      const kx = hx + Math.cos(ua) * (front ? 22 : 25), ky = hy + Math.sin(ua) * (front ? 22 : 25);
+      const la = ua + side * (front ? -0.7 : -0.95) - lift * 0.25;
+      const fx = kx + Math.cos(la) * (front ? 24 : 26), fy = ky + Math.sin(la) * (front ? 24 : 26);
+
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (skin) {
+        ctx.strokeStyle = th.dark; ctx.lineWidth = front ? 12 : 14;
+        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(kx, ky); ctx.lineTo(fx, fy); ctx.stroke();
+        ctx.strokeStyle = th.mid; ctx.lineWidth = front ? 8 : 9.5; ctx.stroke();
+        ctx.strokeStyle = th.top; ctx.lineWidth = front ? 3.5 : 4; ctx.stroke();
+        ctx.strokeStyle = th.rim; ctx.lineWidth = 2;
+        for (let c = -1; c <= 1; c++) {
+          const ca = la + c * 0.42;
+          ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + Math.cos(ca) * 11, fy + Math.sin(ca) * 11); ctx.stroke();
+        }
+      }
+      if (bone) {
+        ctx.save();
+        ctx.shadowColor = th.glow; ctx.shadowBlur = 8;
+        ctx.strokeStyle = th.bone; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(kx, ky); ctx.lineTo(fx, fy); ctx.stroke();
+        ctx.fillStyle = th.joint;
+        [[hx, hy, 4], [kx, ky, 3.4], [fx, fy, 2.8]].forEach(([x, y, r]) => {
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.lineWidth = 1.6;
+        for (let c = -1; c <= 1; c++) {
+          const ca = la + c * 0.42;
+          ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + Math.cos(ca) * 10, fy + Math.sin(ca) * 10); ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    function drawBody(th) {
+      for (let i = spine.length - 1; i >= 1; i--) {
+        const s = spine[i], nx = -Math.sin(s.a), ny = Math.cos(s.a);
+        // Vây lưng sắc nét
+        if (i % 2 === 0 && i < spine.length - 2) {
+          const fl = s.r * 1.05 + Math.sin(time * 6 - i * 0.4) * 3;
+          ctx.strokeStyle = th.fin; ctx.lineWidth = Math.max(1.8, s.r * 0.22);
+          ctx.beginPath(); ctx.moveTo(s.x, s.y);
+          ctx.lineTo(s.x - Math.cos(s.a) * fl * 0.85 + nx * fl * 0.2, s.y - Math.sin(s.a) * fl * 0.85 + ny * fl * 0.2);
+          ctx.stroke();
+        }
+        // Đốt thân
+        const g = ctx.createRadialGradient(s.x + nx * s.r * 0.25, s.y + ny * s.r * 0.25, s.r * 0.1, s.x, s.y, s.r);
+        g.addColorStop(0, th.top); g.addColorStop(0.65, th.mid); g.addColorStop(1, th.dark);
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+
+        // Lớp vảy xếp chồng rõ nét
+        if (s.r > 4.5) {
+          ctx.strokeStyle = th.dark; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.arc(s.x, s.y, s.r * 0.92, s.a - 1.15, s.a + 1.15); ctx.stroke();
+          ctx.strokeStyle = th.rim; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.arc(s.x, s.y, s.r * 0.72, s.a - 0.95, s.a + 0.95); ctx.stroke();
+        }
+      }
+      // Đuôi nhọn
+      const t = spine[spine.length - 1], nx = -Math.sin(t.a) * 8, ny = Math.cos(t.a) * 8;
+      ctx.fillStyle = th.fin;
+      ctx.beginPath();
+      ctx.moveTo(t.x + nx, t.y + ny);
+      ctx.lineTo(t.x - Math.cos(t.a) * 28, t.y - Math.sin(t.a) * 28);
+      ctx.lineTo(t.x - nx, t.y - ny);
+      ctx.closePath(); ctx.fill();
+    }
+
+    function drawSkeleton(th, hybrid) {
+      ctx.save();
+      ctx.globalAlpha = hybrid ? 0.92 : 1;
+      ctx.shadowColor = th.glow;
+      ctx.shadowBlur = 10;
+
+      // Xương sườn rõ nét
+      ctx.strokeStyle = th.bone;
+      for (let i = 2; i < spine.length - 3; i++) {
+        const s = spine[i], nx = -Math.sin(s.a), ny = Math.cos(s.a);
+        const len = s.r * 1.24, back = Math.max(5, s.r * 0.6);
+        ctx.lineWidth = Math.max(1.1, 2.5 * (1 - i / spine.length));
+        for (const side of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(s.x + nx * side * 1.8, s.y + ny * side * 1.8);
+          ctx.quadraticCurveTo(
+            s.x + nx * side * len * 0.76, s.y + ny * side * len * 0.76,
+            s.x + nx * side * len - Math.cos(s.a) * back, s.y + ny * side * len - Math.sin(s.a) * back
+          );
+          ctx.stroke();
+        }
+      }
+      // Trục cột sống
+      traceCurve(spine);
+      ctx.strokeStyle = th.bone; ctx.lineWidth = 3.8; ctx.stroke();
+
+      // Đốt sống
+      ctx.fillStyle = th.joint;
+      for (const s of spine) {
+        ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(2, s.r * 0.25), 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawHead(th, skin, bone) {
+      const h = spine[0];
+      for (const w of [wL, wR]) {
+        traceCurve(w);
+        ctx.strokeStyle = skin ? th.fin : th.bone;
+        ctx.lineWidth = skin ? 2.4 : 1.6; ctx.stroke();
+      }
+      ctx.save(); ctx.translate(h.x, h.y); ctx.rotate(h.a);
+      if (skin) {
+        ctx.strokeStyle = '#f5e1b5'; ctx.lineWidth = 4;
+        for (const side of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(-4, side * 9); ctx.quadraticCurveTo(-20, side * 19, -38, side * 12); ctx.stroke();
+        }
+        ctx.fillStyle = th.fin; ctx.beginPath(); ctx.arc(-6, 0, 18, Math.PI * 0.5, Math.PI * 1.5); ctx.fill();
+        const g = ctx.createLinearGradient(-12, 0, 28, 0);
+        g.addColorStop(0, th.dark); g.addColorStop(0.55, th.mid); g.addColorStop(1, th.top);
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.moveTo(28, 0); ctx.quadraticCurveTo(16, -15, -6, -13);
+        ctx.lineTo(-14, 0); ctx.lineTo(-6, 13); ctx.quadraticCurveTo(16, 15, 28, 0); ctx.fill();
+        ctx.strokeStyle = th.rim; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.shadowColor = '#fff0a6'; ctx.shadowBlur = 12; ctx.fillStyle = '#fff9d6';
+        for (const side of [-1, 1]) { ctx.beginPath(); ctx.arc(7, side * 7, 3.2, 0, Math.PI * 2); ctx.fill(); }
+        ctx.shadowBlur = 0;
+      }
+      if (bone) {
+        ctx.shadowColor = th.glow; ctx.shadowBlur = 10;
+        ctx.strokeStyle = th.bone; ctx.fillStyle = skin ? 'rgba(255,255,255,0.12)' : 'rgba(15,20,35,0.8)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(29, 0); ctx.lineTo(15, -9.5); ctx.lineTo(-4, -11.5);
+        ctx.lineTo(-12, 0); ctx.lineTo(-4, 11.5); ctx.lineTo(15, 9.5); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = th.joint;
+        for (const side of [-1, 1]) { ctx.beginPath(); ctx.arc(6, side * 6.5, 3, 0, Math.PI * 2); ctx.fill(); }
+        ctx.lineWidth = 2.4;
+        for (const side of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(-4, side * 9); ctx.quadraticCurveTo(-20, side * 19, -37, side * 12); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, W, H);
+      for (const s of stars) {
+        ctx.fillStyle = `rgba(255,248,225,${0.2 + 0.55 * Math.abs(Math.sin(time * 1.4 + s.p))})`;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+      }
+      const th = THEMES[state.theme];
+      const skin = state.mode !== 'skeleton', bone = state.mode !== 'dragon';
+
+      if (state.fire) {
+        for (const p of sparks) {
+          ctx.globalAlpha = Math.max(0, p.life);
+          ctx.fillStyle = p.c;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r * p.life, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      const fIdx = Math.min(8, Math.floor(spine.length * 0.2));
+      const bIdx = Math.min(spine.length - 8, Math.floor(spine.length * 0.56));
+      drawLeg(bIdx, -1, false, th, skin, bone); drawLeg(bIdx, 1, false, th, skin, bone);
+      drawLeg(fIdx, -1, true, th, skin, bone);  drawLeg(fIdx, 1, true, th, skin, bone);
+      if (skin) drawBody(th);
+      if (bone) drawSkeleton(th, state.mode === 'hybrid');
+      drawHead(th, skin, bone);
+    }
+
+    (function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000); last = now;
+      update(dt); render();
+      requestAnimationFrame(loop);
+    })(performance.now());
+  </script>
+</body>
+</html>
